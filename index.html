@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Solana Float</title>
+  <link rel="preconnect" href="https://unpkg.com" />
+  <script src="https://unpkg.com/d3@7.9.0/dist/d3.min.js"></script>
+  <style>
+    body{margin:0;overflow:hidden;background:radial-gradient(circle at center,#16a34a 0%,#0f8f3c 50%,#0c6d2f 100%)}
+    svg{width:100%;height:100%}
+    .label{font-size:12px;text-anchor:middle;paint-order:stroke;stroke:#063a1b;stroke-width:3px;stroke-linejoin:round;fill:#ecfff2;font-weight:700}
+    .brand{position:fixed;top:12px;left:12px;color:#ecfff2;font-family:Inter,Arial,sans-serif;font-weight:800;font-size:20px;letter-spacing:.5px;text-shadow:0 2px 6px rgba(0,0,0,.4)}
+  </style>
+</head>
+<body>
+  <div class="brand">Solana Float</div>
+  <div id="app"></div>
+  <script>
+    const CG_KEY = '';
+    const ENDPOINT = 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=1&sparkline=false&price_change_percentage=24h&locale=en';
+
+    const app = d3.select('#app');
+    const W=()=>innerWidth,H=()=>innerHeight;
+
+    function fallbackLogo(symbol){
+      const s=symbol?.slice(0,2)?.toUpperCase()||'?';
+      const svg=encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='256' height='256'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#34d399'/><stop offset='1' stop-color='#065f46'/></linearGradient></defs><rect width='256' height='256' fill='url(#g)'/><circle cx='128' cy='128' r='104' fill='rgba(0,0,0,.15)'/><text x='128' y='145' font-family='Inter,Arial' font-size='96' text-anchor='middle' fill='white' font-weight='800'>${s}</text></svg>`);
+      return `data:image/svg+xml;charset=utf-8,${svg}`;
+    }
+
+    function radiusScale(mcap){
+      const min=10,max=Math.min(W(),H())*0.12;const domainMax=4_000_000_000;
+      const r=Math.sqrt(Math.max(1,mcap))/Math.sqrt(domainMax)*(max-min)+min;
+      return Math.max(min,Math.min(max,r));
+    }
+
+    let svg,g,simulation;
+    function createSVG(){
+      app.selectAll('*').remove();
+      svg=app.append('svg').attr('viewBox',`0 0 ${W()} ${H()}`).attr('preserveAspectRatio','xMidYMid slice');
+      g=svg.append('g');
+      window.addEventListener('resize',()=>svg.attr('viewBox',`0 0 ${W()} ${H()}`));
+    }
+
+    async function fetchSolanaTop100(){
+      const headers = CG_KEY ? { 'x-cg-pro-api-key': CG_KEY } : {};
+      const r = await fetch(ENDPOINT,{ headers });
+      if(!r.ok) throw new Error('CoinGecko request failed: '+r.status);
+      const arr = await r.json();
+      return arr.filter(it=>it?.name&&it?.symbol).slice(0,100).map(it=>({
+        name: it.name,
+        symbol: (it.symbol||'').toUpperCase(),
+        logo: it.image||fallbackLogo(it.symbol),
+        mcap: it.market_cap||1
+      }));
+    }
+
+    function draw(data){
+      createSVG();
+      const nodes=data.map(d=>({...d,x:Math.random()*W(),y:Math.random()*H(),r:radiusScale(d.mcap)}));
+      const node=g.selectAll('.n').data(nodes).enter().append('g').attr('class','n').attr('transform',d=>`translate(${d.x},${d.y})`)
+        .call(d3.drag()
+          .on('start',(ev,d)=>{if(!ev.active)simulation.alphaTarget(0.2).restart();d.fx=d.x;d.fy=d.y;})
+          .on('drag',(ev,d)=>{d.fx=ev.x;d.fy=ev.y;})
+          .on('end',(ev,d)=>{if(!ev.active)simulation.alphaTarget(0);d.fx=null;d.fy=null;}));
+      node.append('circle').attr('r',d=>d.r+4).attr('fill','rgba(0,0,0,.18)').attr('stroke','rgba(255,255,255,.15)').attr('stroke-width',1.2);
+      node.append('image').attr('href',d=>d.logo||fallbackLogo(d.symbol)).attr('width',d=>d.r*2).attr('height',d=>d.r*2).attr('x',d=>-d.r).attr('y',d=>-d.r).attr('clip-path','circle(50%)');
+      node.append('text').attr('class','label').attr('dy',d=>d.r+14).text(d=>d.name);
+      simulation=d3.forceSimulation(nodes).force('charge',d3.forceManyBody().strength(5)).force('center',d3.forceCenter(W()/2,H()/2)).force('collision',d3.forceCollide().radius(d=>d.r+6)).force('x',d3.forceX(W()/2).strength(.03)).force('y',d3.forceY(H()/2).strength(.03)).alpha(1).alphaDecay(0.03).on('tick',()=>g.selectAll('.n').attr('transform',d=>`translate(${d.x},${d.y})`));
+    }
+
+    (async()=>{
+      try{
+        const data = await fetchSolanaTop100();
+        draw(data);
+      }catch(err){
+        console.error(err);
+        document.body.innerHTML='<div style="color:#ecfff2;font-family:system-ui,Arial;position:fixed;inset:0;display:grid;place-items:center;text-align:center">CoinGecko verisi çekilemedi.<br/>Konsolu kontrol et.</div>';
+      }
+    })();
+  </script>
+</body>
+</html>
